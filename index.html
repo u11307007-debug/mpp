@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>Podcast 播放器 - 最終指南版</title>
+    <style>
+        :root { --bg-blue: #e0f2fe; --panel-white: #ffffff; }
+        body { margin: 0; padding: 0; overflow: hidden; background-color: var(--bg-blue); font-family: sans-serif; height: 100vh; display: flex; justify-content: center; align-items: center; }
+        
+        #visualizer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+
+        .player-panel { position: relative; z-index: 10; background: var(--panel-white); width: 400px; padding: 30px; border-radius: 20px; box-shadow: 0 15px 35px rgba(0,0,0,0.1); text-align: center; }
+        
+        .progress-container { margin: 20px 0; }
+        #progress-bar { width: 100%; height: 6px; accent-color: #3b82f6; cursor: pointer; }
+        .time-info { display: flex; justify-content: space-between; font-size: 12px; color: #64748b; margin-top: 5px; }
+
+        .knob-container { display: flex; justify-content: center; align-items: center; gap: 40px; margin-bottom: 25px; }
+        .knob-wrapper { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+        .knob { 
+            width: 60px; height: 60px; background: #f1f5f9; border-radius: 50%; 
+            position: relative; cursor: grab; box-shadow: inset 0 2px 5px rgba(0,0,0,0.1), 0 2px 5px rgba(0,0,0,0.1);
+            transition: transform 0.1s linear; touch-action: none;
+        }
+        .knob::after {
+            content: ''; position: absolute; top: 10px; left: 50%; width: 4px; height: 12px; 
+            background: #64748b; margin-left: -2px; border-radius: 2px;
+        }
+        .play-knob { background: #3b82f6; width: 70px; height: 70px; }
+        .play-knob::after { background: white; height: 15px; }
+        .knob-label { font-size: 11px; color: #94a3b8; font-weight: bold; }
+
+        .control-row { display: flex; align-items: center; justify-content: space-between; margin: 15px 0; font-size: 14px; color: #475569; }
+        .control-row label { width: 70px; text-align: left; }
+        .btn-controls { display: flex; align-items: center; gap: 15px; flex: 1; justify-content: flex-end; }
+        
+        .adjust-btn { 
+            background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; 
+            width: 36px; height: 36px; cursor: pointer; font-weight: bold; font-size: 18px;
+            display: flex; align-items: center; justify-content: center; transition: background 0.2s;
+            user-select: none;
+        }
+        .adjust-btn:active { background: #cbd5e1; }
+        .value-num { width: 50px; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums; }
+
+        .shortcuts-hint { margin-top: 25px; padding-top: 15px; border-top: 1px dashed #e2e8f0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11px; color: #94a3b8; text-align: left; }
+        .hint-item b { color: #64748b; background: #f1f5f9; padding: 2px 4px; border-radius: 4px; }
+
+        /* 新增補述區塊樣式 */
+        .quick-guide {
+            margin-top: 15px;
+            background: #f8fafc;
+            padding: 10px;
+            border-radius: 10px;
+            font-size: 11px;
+            color: #475569;
+            line-height: 1.6;
+            text-align: left;
+        }
+        .guide-title { font-weight: bold; color: #3b82f6; display: block; margin-bottom: 4px; }
+    </style>
+</head>
+<body>
+
+<canvas id="visualizer"></canvas>
+
+<div class="player-panel">
+    <h2 style="margin-top:0; color:#1e293b;">Podcast Player</h2>
+
+    <div class="progress-container">
+        <input type="range" id="progress-bar" value="0" min="0" max="100" step="0.1">
+        <div class="time-info">
+            <span id="current-time">0:00</span>
+            <span id="total-duration">0:00</span>
+        </div>
+    </div>
+
+    <div class="knob-container">
+        <div class="knob-wrapper">
+            <div id="seek-knob" class="knob"></div>
+            <span class="knob-label">快轉/倒轉</span>
+        </div>
+        <div class="knob-wrapper">
+            <div id="play-knob" class="knob play-knob"></div>
+            <span class="knob-label" id="play-status">暫停中</span>
+        </div>
+    </div>
+
+    <div class="control-row">
+        <label>音量</label>
+        <div class="btn-controls">
+            <button class="adjust-btn" id="vol-minus">−</button>
+            <span class="value-num" id="vol-txt">100%</span>
+            <button class="adjust-btn" id="vol-plus">+</button>
+        </div>
+    </div>
+
+    <div class="control-row">
+        <label>速度</label>
+        <div class="btn-controls">
+            <button class="adjust-btn" id="speed-minus">◀</button>
+            <span class="value-num" id="speed-txt">1.0x</span>
+            <button class="adjust-btn" id="speed-plus">▶</button>
+        </div>
+    </div>
+
+    <div class="shortcuts-hint">
+        <div class="hint-item"><b>Space</b> 播放 / 暫停</div>
+        <div class="hint-item"><b>← / →</b> 前後 15 秒</div>
+        <div class="hint-item"><b>↑ / ↓</b> 調節速度</div>
+        <div class="hint-item">（滑鼠拖曳進度條）</div>
+    </div>
+
+    <div class="quick-guide">
+        <span class="guide-title">💡 操作快速指南：</span>
+        • <b>播放旋鈕：</b>右旋播放，左旋暫停。<br>
+        • <b>跳轉旋鈕：</b>轉滿一圈前進/後退 15 秒。<br>
+        • <b>增減按鈕：</b>短按微調，長按可快速連續增減。
+    </div>
+</div>
+
+<audio id="main-audio" crossOrigin="anonymous">
+    <source src="https://raw.githubusercontent.com/u11307007-debug/mp3/main/podcast.mp3" type="audio/mpeg">
+</audio>
+
+<script>
+    const audio = document.getElementById('main-audio');
+    const progressBar = document.getElementById('progress-bar');
+    const canvas = document.getElementById('visualizer');
+    const ctx = canvas.getContext('2d');
+    const playStatusTxt = document.getElementById('play-status');
+
+    let audioCtx, analyser, dataArray, source;
+
+    function initAudio() {
+        if (audioCtx) return;
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        analyser = audioCtx.createAnalyser();
+        source = audioCtx.createMediaElementSource(audio);
+        source.connect(analyser);
+        analyser.connect(audioCtx.destination);
+        analyser.fftSize = 128;
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+        draw();
+    }
+
+    function togglePlay(forcePlay) {
+        initAudio();
+        if (forcePlay === true || (forcePlay === undefined && audio.paused)) {
+            audio.play().catch(e => console.error(e));
+            playStatusTxt.innerText = "播放中";
+        } else {
+            audio.pause();
+            playStatusTxt.innerText = "暫停中";
+        }
+    }
+
+    function setupRepeatButton(btnId, action) {
+        const btn = document.getElementById(btnId);
+        let timer, interval;
+        const start = (e) => {
+            e.preventDefault();
+            action();
+            timer = setTimeout(() => { interval = setInterval(action, 100); }, 500);
+        };
+        const stop = () => { clearTimeout(timer); clearInterval(interval); };
+        btn.addEventListener('mousedown', start);
+        btn.addEventListener('touchstart', start);
+        window.addEventListener('mouseup', stop);
+        window.addEventListener('touchend', stop);
+    }
+
+    const updateVolume = (delta) => {
+        let newVol = audio.volume + delta;
+        newVol = Math.max(0, Math.min(1, newVol));
+        audio.volume = newVol;
+        document.getElementById('vol-txt').innerText = Math.round(newVol * 100) + "%";
+    };
+    setupRepeatButton('vol-minus', () => updateVolume(-0.1));
+    setupRepeatButton('vol-plus', () => updateVolume(0.1));
+
+    const updateSpeed = (delta) => {
+        let newSpeed = audio.playbackRate + delta;
+        newSpeed = Math.max(0.3, Math.min(3, newSpeed));
+        audio.playbackRate = newSpeed;
+        document.getElementById('speed-txt').innerText = newSpeed.toFixed(1) + "x";
+    };
+    setupRepeatButton('speed-minus', () => updateSpeed(-0.1));
+    setupRepeatButton('speed-plus', () => updateSpeed(0.1));
+
+    function createKnob(id, onRotate) {
+        const el = document.getElementById(id);
+        let isDragging = false, lastAngle = 0, totalRotation = 0;
+        const getAngle = (x, y) => {
+            const rect = el.getBoundingClientRect();
+            return Math.atan2(y - (rect.top + rect.height / 2), x - (rect.left + rect.width / 2)) * 180 / Math.PI;
+        };
+        const handleStart = (e) => {
+            isDragging = true;
+            const pos = e.touches ? e.touches[0] : e;
+            lastAngle = getAngle(pos.clientX, pos.clientY);
+        };
+        const handleMove = (e) => {
+            if (!isDragging) return;
+            const pos = e.touches ? e.touches[0] : e;
+            const currentAngle = getAngle(pos.clientX, pos.clientY);
+            let delta = currentAngle - lastAngle;
+            if (delta > 180) delta -= 360; if (delta < -180) delta += 360;
+            totalRotation += delta;
+            el.style.transform = `rotate(${totalRotation}deg)`;
+            onRotate(delta, totalRotation);
+            lastAngle = currentAngle;
+        };
+        const handleEnd = () => { isDragging = false; };
+        el.addEventListener('mousedown', handleStart);
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+        el.addEventListener('touchstart', handleStart);
+        window.addEventListener('touchmove', handleMove);
+        window.addEventListener('touchend', handleEnd);
+    }
+
+    createKnob('play-knob', (delta) => {
+        if (delta > 0.5) togglePlay(true);
+        if (delta < -0.5) togglePlay(false);
+    });
+
+    let seekAccumulator = 0;
+    createKnob('seek-knob', (delta) => {
+        seekAccumulator += delta;
+        if (Math.abs(seekAccumulator) >= 360) {
+            audio.currentTime += (seekAccumulator > 0 ? 15 : -15);
+            seekAccumulator = 0;
+        }
+    });
+
+    audio.ontimeupdate = () => {
+        const percent = (audio.currentTime / audio.duration) * 100;
+        progressBar.value = percent || 0;
+        document.getElementById('current-time').innerText = formatTime(audio.currentTime);
+        document.getElementById('total-duration').innerText = formatTime(audio.duration);
+    };
+    progressBar.oninput = () => { audio.currentTime = (progressBar.value / 100) * audio.duration; };
+
+    window.addEventListener('keydown', (e) => {
+        if(e.key === ' ') { e.preventDefault(); togglePlay(); }
+        if (e.key === 'ArrowRight') audio.currentTime += 15;
+        if (e.key === 'ArrowLeft') audio.currentTime -= 15;
+        if (e.key === 'ArrowUp') updateSpeed(0.1);
+        if (e.key === 'ArrowDown') updateSpeed(-0.1);
+    });
+
+    function draw() {
+        requestAnimationFrame(draw);
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        if(analyser) {
+            analyser.getByteFrequencyData(dataArray);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            const barWidth = (canvas.width / dataArray.length) * 2;
+            let x = 0;
+            for (let i = 0; i < dataArray.length; i++) {
+                const barHeight = (dataArray[i] / 255) * canvas.height * 0.7;
+                ctx.fillStyle = `rgba(255, 255, 255, 0.6)`;
+                ctx.fillRect(x, (canvas.height - barHeight) / 2, barWidth - 4, barHeight);
+                x += barWidth;
+            }
+        }
+    }
+
+    function formatTime(time) {
+        if (isNaN(time)) return "0:00";
+        const m = Math.floor(time / 60), s = Math.floor(time % 60);
+        return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+</script>
+
+</body>
+</html>
